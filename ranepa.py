@@ -3,15 +3,21 @@
 
 import argparse
 import sys
+from datetime import timedelta
 
 from core.auth import get_auth_token
 from core.configs import load_config
 from core.sinks.dispatch import get_sink
 from domain.tasks import fetch_tasks
 from domain.time_entries import get_time_entries, aggregate_by_task, attach_time_spent
+from domain.qr import get_qr_items, find_by_text
+from domain.qr_request import create_anonymous
+from domain.employees import get_employee_sys_id
+from domain.watcher import watch
 
 BASE_URL = "https://help.ranepa.ru"
 DATA_FILE = "data/data.txt"
+QR_FILE = "data/qr_urls.json"
 
 
 def _login():
@@ -39,7 +45,33 @@ def cmd_get_my_tasks(args, sink):
 
 
 def cmd_create(args, sink):
-    sink.send_error(NotImplementedError("create не реализован."), context="create")
+    if args.source != "qr":
+        sink.send_error(NotImplementedError(f"create {args.source} не реализован."), context="create")
+        return
+    if not args.auditorium:
+        sink.send_error(RuntimeError("Нужен --auditorium для create qr."), context="create qr")
+        return
+    if args.dry_run:
+        sink.debug(f"[dry-run] create qr: auditorium={args.auditorium!r}, topic={args.topic}")
+        return
+    items = get_qr_items(QR_FILE)
+    item = find_by_text(items, args.auditorium)
+    if not item:
+        sink.send_error(RuntimeError(f"Аудитория '{args.auditorium}' не найдена."), context="create qr")
+        return
+    result = create_anonymous(BASE_URL, item["record_id"], args.topic)
+    sink.debug(f"✅ Создана {result['number']} (анонимно).")
+
+
+def cmd_watch(args, sink):
+    token, login = _token()
+    employee_id = get_employee_sys_id(BASE_URL, token, login)
+    watch(
+        sink, BASE_URL, token, employee_id, login,
+        poll_interval=args.poll,
+        notify_interval=timedelta(minutes=args.notify_every),
+        once=args.once,
+    )
 
 
 def cmd_check_tasks(args, sink):
@@ -71,8 +103,14 @@ def build_parser():
     p.add_argument("source", choices=["qr", "personal", "basic"])
     p.add_argument("--auditorium")
     p.add_argument("--topic", type=int, choices=[1, 2, 3, 4, 5], default=1)
-    p.add_argument("--delay", type=int, default=10)
+    p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_create)
+
+    p = sub.add_parser("watch", parents=[common])
+    p.add_argument("--poll", type=int, default=60)
+    p.add_argument("--notify-every", type=int, default=5)
+    p.add_argument("--once", action="store_true")
+    p.set_defaults(func=cmd_watch)
 
     p = sub.add_parser("check_tasks", parents=[common])
     p.add_argument("mode", choices=["assigned", "closed", "today"])
