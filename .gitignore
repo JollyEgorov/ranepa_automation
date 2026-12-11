@@ -1,0 +1,29 @@
+# Секреты
+data/data.txt
+data/ntfy_login_data.txt
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Логи и временные файлы
+*.log
+log.txt
+tmp/
+temp/
+
+# HAR-файлы (большие)
+*.har
+*.har.txt
+
+# Не коммитить qr_urls.json, если там есть чувствительные данные
+# data/qr_urls.json
